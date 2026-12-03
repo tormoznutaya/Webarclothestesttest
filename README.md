@@ -3,7 +3,7 @@
 Курсовой проект: WebAR-приложение для виртуальной примерки одежды на виртуальном манекене.
 Работает в браузере Chrome (AR — на Android-телефоне с поддержкой ARCore; на ПК доступен 3D-предпросмотр с вращением).
 
-**Демо:** https://tormoznutaya.github.io/webarclothes/
+**Демо:** https://tormoznutaya.github.io/Webarclothestesttest/
 
 ## Как это работает
 
