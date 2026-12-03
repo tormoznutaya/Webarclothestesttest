@@ -1,0 +1,732 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>WebAR Примерочная</title>
+<style>
+  :root {
+    --bg1: #16121f;
+    --bg2: #241b3a;
+    --card: rgba(255,255,255,0.07);
+    --card-border: rgba(255,255,255,0.10);
+    --accent: #7c5cff;
+    --accent2: #b18cff;
+    --good: #3ecf8e;
+    --text: #f2eefa;
+    --muted: #a89fc2;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font-family: 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif; color: var(--text); }
+
+  /* ---------- ЭКРАН КАТАЛОГА ---------- */
+  #catalog {
+    position: fixed; inset: 0; z-index: 100;
+    display: flex; flex-direction: column;
+    background:
+      radial-gradient(120% 60% at 80% -10%, rgba(124,92,255,.35) 0%, rgba(124,92,255,0) 60%),
+      radial-gradient(100% 50% at 10% 110%, rgba(62,207,142,.18) 0%, rgba(62,207,142,0) 60%),
+      linear-gradient(160deg, var(--bg1) 0%, var(--bg2) 100%);
+  }
+  #catalog header { padding: calc(14px + env(safe-area-inset-top)) 18px 10px; }
+  #catalog header h1 { margin: 0; font-size: 22px; font-weight: 800; letter-spacing: .3px; }
+  #catalog header h1 span { background: linear-gradient(90deg, var(--accent2), var(--good)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  #catalog header p { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+
+  #chips {
+    display: flex; gap: 8px; overflow-x: auto; padding: 8px 18px 6px;
+    scrollbar-width: none; flex: none;
+  }
+  #chips::-webkit-scrollbar { display: none; }
+  .chip {
+    flex: none; padding: 8px 14px; border-radius: 999px; font-size: 13px; font-weight: 600;
+    background: var(--card); border: 1px solid var(--card-border); color: var(--muted);
+    cursor: pointer; transition: all .15s;
+  }
+  .chip.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+  #grid {
+    flex: 1; overflow-y: auto; padding: 10px 14px calc(140px + env(safe-area-inset-bottom));
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px;
+    align-content: start;
+  }
+  .card {
+    position: relative; background: var(--card); border: 1.5px solid var(--card-border);
+    border-radius: 18px; padding: 10px 10px 12px; cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; text-align: center;
+    transition: transform .12s, border-color .15s, background .15s;
+  }
+  .card:active { transform: scale(.97); }
+  .card.selected {
+    border-color: var(--good);
+    background: rgba(62,207,142,.10);
+  }
+  .card .thumb {
+    width: 100%; aspect-ratio: 1; border-radius: 12px; margin-bottom: 8px;
+    background: radial-gradient(80% 80% at 50% 35%, rgba(255,255,255,.10), rgba(255,255,255,.02));
+    display: flex; align-items: center; justify-content: center; overflow: hidden;
+  }
+  .card .thumb img { width: 88%; height: 88%; object-fit: contain; }
+  .card .name { font-size: 13.5px; font-weight: 700; line-height: 1.25; min-height: 2.5em; display: flex; align-items: center; }
+  .card .slot-tag { margin-top: 5px; font-size: 11px; color: var(--muted); }
+  .card .badge {
+    position: absolute; top: 8px; right: 8px; width: 24px; height: 24px; border-radius: 50%;
+    background: var(--good); color: #04150c; font-size: 15px; font-weight: 900;
+    display: none; align-items: center; justify-content: center;
+    box-shadow: 0 2px 10px rgba(62,207,142,.5);
+  }
+  .card.selected .badge { display: flex; }
+
+  #slot-note { padding: 0 18px 8px; color: var(--muted); font-size: 12px; flex: none; }
+  #slot-note b { color: var(--text); }
+
+  #go-btn {
+    position: absolute; left: 16px; right: 16px; bottom: calc(14px + env(safe-area-inset-bottom));
+    padding: 16px; border: none; border-radius: 16px; font-size: 16px; font-weight: 800;
+    color: #fff; cursor: pointer;
+    background: linear-gradient(90deg, var(--accent) 0%, #5c8bff 100%);
+    box-shadow: 0 8px 24px rgba(124,92,255,.45);
+    transition: transform .12s, opacity .2s;
+  }
+  #go-btn:active { transform: scale(.98); }
+  #go-btn:disabled { opacity: .5; box-shadow: none; }
+
+  /* ---------- ЭКРАН СЦЕНЫ / AR ---------- */
+  #scene-ui { position: fixed; inset: 0; z-index: 50; pointer-events: none; display: none; }
+  #scene-ui > * { pointer-events: auto; }
+
+  #btn-back {
+    position: absolute; top: calc(14px + env(safe-area-inset-top)); left: 14px;
+    padding: 10px 16px; border: none; border-radius: 999px; font-size: 14px; font-weight: 700;
+    background: rgba(22,18,31,.75); color: var(--text); cursor: pointer;
+    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  }
+  #hint {
+    position: absolute; top: calc(16px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
+    max-width: 62%; padding: 10px 16px; border-radius: 14px; font-size: 13px; text-align: center;
+    background: rgba(22,18,31,.75); color: var(--text); pointer-events: none !important;
+    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  }
+  #btn-ar {
+    position: absolute; bottom: calc(86px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%);
+    padding: 14px 28px; border: none; border-radius: 999px; font-size: 15px; font-weight: 800; color: #fff;
+    background: linear-gradient(90deg, var(--accent), #5c8bff);
+    box-shadow: 0 8px 24px rgba(124,92,255,.5); cursor: pointer; white-space: nowrap;
+  }
+  #btn-ar:disabled { background: rgba(120,120,130,.4); box-shadow: none; }
+
+  /* нижняя панель надетых вещей */
+  #sheet {
+    position: absolute; left: 10px; right: 10px; bottom: calc(10px + env(safe-area-inset-bottom));
+    display: flex; gap: 8px; overflow-x: auto; padding: 10px;
+    background: rgba(22,18,31,.78); border-radius: 18px;
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    scrollbar-width: none;
+  }
+  #sheet::-webkit-scrollbar { display: none; }
+  .worn {
+    flex: none; display: flex; align-items: center; gap: 6px;
+    padding: 7px 10px; border-radius: 12px; font-size: 12.5px; font-weight: 600;
+    background: rgba(255,255,255,.10); border: 1px solid rgba(255,255,255,.14); color: var(--text);
+    cursor: pointer;
+  }
+  .worn img { width: 26px; height: 26px; object-fit: contain; }
+  .worn .x { color: var(--muted); font-weight: 900; padding: 0 2px; }
+  #sheet .empty { color: var(--muted); font-size: 12.5px; padding: 6px 4px; }
+
+  #loader {
+    position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
+    flex-direction: column; gap: 14px; background: rgba(10,8,16,.55); z-index: 60;
+    backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+  }
+  #loader .spin {
+    width: 44px; height: 44px; border-radius: 50%;
+    border: 4px solid rgba(255,255,255,.15); border-top-color: var(--accent2);
+    animation: spin 0.9s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #loader span { color: var(--text); font-size: 14px; font-weight: 600; }
+
+  canvas { display: block; }
+</style>
+</head>
+<body>
+
+  <!-- ЭКРАН 1: КАТАЛОГ -->
+  <div id="catalog">
+    <header>
+      <h1>WebAR <span>Примерочная</span></h1>
+      <p>Виртуальный манекен в дополненной реальности</p>
+    </header>
+    <div id="chips"></div>
+    <div id="grid"></div>
+    <div id="slot-note">Из одного слота надевается <b>только одна вещь</b> — например, нельзя надеть две пары штанов сразу.</div>
+    <button id="go-btn">Перейти к примерке</button>
+  </div>
+
+  <!-- ЭКРАН 2: 3D СЦЕНА И AR -->
+  <div id="scene-ui">
+    <button id="btn-back">← Каталог</button>
+    <div id="hint">Осмотрите манекен. На телефоне доступна AR-примерка.</div>
+    <button id="btn-ar">Проверка AR…</button>
+    <div id="sheet"></div>
+    <div id="loader"><div class="spin"></div><span>Загружаем модели…</span></div>
+  </div>
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+    }
+  }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    // ================= КАТАЛОГ (генерируется скриптом) =================
+    const CATALOG = [
+ {
+  "id": "pants",
+  "name": "Камуфляжные брюки",
+  "slot": "bottom",
+  "thumb": "models/thumbs/pants.png",
+  "parts": [
+   {
+    "file": "models/pants.glb",
+    "scale": 0.5307559081512934,
+    "sx": 0.82,
+    "sy": 1.0,
+    "sz": 0.92,
+    "rotY": 0.0,
+    "rotX": 0.0,
+    "px": 0.0013,
+    "py": 0.0464,
+    "pz": 0.0606
+   }
+  ]
+ },
+ {
+  "id": "tee_basic",
+  "name": "Футболка",
+  "slot": "top",
+  "thumb": "models/thumbs/tee_basic.png",
+  "parts": [
+   {
+    "file": "models/tee_basic.glb",
+    "scale": 0.9444928799767509,
+    "sx": 0.95,
+    "sy": 1.0,
+    "sz": 1.0,
+    "rotY": 180,
+    "rotX": 0.0,
+    "px": -0.0017,
+    "py": 1.2518,
+    "pz": 0.0057
+   }
+  ]
+ },
+ {
+  "id": "tee_polo",
+  "name": "Поло",
+  "slot": "top",
+  "thumb": "models/thumbs/tee_polo.png",
+  "parts": [
+   {
+    "file": "models/tee_polo.glb",
+    "scale": 0.8750882145377558,
+    "sx": 0.95,
+    "sy": 1.0,
+    "sz": 1.15,
+    "rotY": 180,
+    "rotX": 0.0,
+    "px": -0.0029,
+    "py": -0.0133,
+    "pz": 0.0141
+   }
+  ]
+ },
+ {
+  "id": "jacket_suit",
+  "name": "Пиджак",
+  "slot": "top",
+  "thumb": "models/thumbs/jacket_suit.png",
+  "parts": [
+   {
+    "file": "models/jacket_suit.glb",
+    "scale": 0.9159482758620691,
+    "sx": 1.1,
+    "sy": 1.0,
+    "sz": 1.1,
+    "rotY": 0,
+    "rotX": 0.0,
+    "px": 0.0075,
+    "py": 1.2194,
+    "pz": 0.0204
+   }
+  ]
+ },
+ {
+  "id": "dress_mondrian",
+  "name": "Платье «Мондриан»",
+  "slot": "full",
+  "thumb": "models/thumbs/dress_mondrian.png",
+  "parts": [
+   {
+    "file": "models/dress_mondrian.glb",
+    "scale": 1.0937111608252548,
+    "sx": 1.0,
+    "sy": 1.0,
+    "sz": 1.4,
+    "rotY": 0.0,
+    "rotX": 0.0,
+    "px": -0.0016,
+    "py": 1.2738,
+    "pz": 0.039
+   }
+  ]
+ },
+ {
+  "id": "dress_atl",
+  "name": "Платье ATL",
+  "slot": "full",
+  "thumb": "models/thumbs/dress_atl.png",
+  "parts": [
+   {
+    "file": "models/dress_atl.glb",
+    "scale": 0.7669021190716447,
+    "sx": 1.35,
+    "sy": 1.0,
+    "sz": 1.45,
+    "rotY": 0.0,
+    "rotX": 0.0,
+    "px": -0.0024,
+    "py": 1.3343,
+    "pz": -0.001
+   }
+  ]
+ },
+ {
+  "id": "outfit_sport",
+  "name": "Спортивный комплект",
+  "slot": "full",
+  "thumb": "models/thumbs/outfit_sport.png",
+  "parts": [
+   {
+    "file": "models/outfit_sport.glb",
+    "scale": 1.6554007449303352,
+    "sx": 0.9,
+    "sy": 1.0,
+    "sz": 1.08,
+    "rotY": 0.0,
+    "rotX": 0.0,
+    "px": -0.0007,
+    "py": 1.1326,
+    "pz": 0.0354
+   }
+  ]
+ },
+ {
+  "id": "hat_cap",
+  "name": "Кепка",
+  "slot": "hat",
+  "thumb": "models/thumbs/hat_cap.png",
+  "parts": [
+   {
+    "file": "models/hat_cap.glb",
+    "scale": 1.034097261039687,
+    "sx": 1.0,
+    "sy": 1.0,
+    "sz": 1.0,
+    "rotY": 0.0,
+    "rotX": 0.0,
+    "px": 0.0029,
+    "py": -0.2011,
+    "pz": -0.013
+   }
+  ]
+ },
+ {
+  "id": "hat_beanie",
+  "name": "Шапка",
+  "slot": "hat",
+  "thumb": "models/thumbs/hat_beanie.png",
+  "parts": [
+   {
+    "file": "models/hat_beanie.glb",
+    "scale": 0.9000900090009001,
+    "sx": 1.0,
+    "sy": 1.0,
+    "sz": 1.0,
+    "rotY": 0.0,
+    "rotX": 0.0,
+    "px": 0.0,
+    "py": 1.2891,
+    "pz": 0.0095
+   }
+  ]
+ },
+ {
+  "id": "glasses_aviator",
+  "name": "Очки-авиаторы",
+  "slot": "glasses",
+  "thumb": "models/thumbs/glasses_aviator.png",
+  "parts": [
+   {
+    "file": "models/glasses_aviator.glb",
+    "scale": 1.0264900662251657,
+    "sx": 1.0,
+    "sy": 1.0,
+    "sz": 1.0,
+    "rotY": 0.0,
+    "rotX": 0.0,
+    "px": 0.0004,
+    "py": -0.2192,
+    "pz": -0.0086
+   }
+  ]
+ },
+ {
+  "id": "shoes",
+  "name": "Кроссовки",
+  "slot": "shoes",
+  "thumb": "models/thumbs/shoes.png",
+  "parts": [
+   {
+    "file": "models/shoes_sneaker.glb",
+    "scale": 0.1175,
+    "sx": 1.0,
+    "sy": 1.0,
+    "sz": 1.0,
+    "rotY": -90,
+    "rotX": 0.0,
+    "px": -0.06,
+    "py": 0.0604,
+    "pz": 0.03
+   },
+   {
+    "file": "models/shoes_sneaker.glb",
+    "scale": 0.1175,
+    "sx": 1.0,
+    "sy": 1.0,
+    "sz": 1.0,
+    "rotY": -90,
+    "rotX": 0.0,
+    "px": 0.065,
+    "py": 0.0604,
+    "pz": 0.03
+   }
+  ]
+ }
+];
+
+    const SLOTS = {
+      bottom:  { label: 'Брюки',            clears: ['full'] },
+      top:     { label: 'Верх',            clears: ['full'] },
+      full:    { label: 'Платье / Комплект', clears: ['top', 'bottom'] },
+      hat:     { label: 'Головной убор',    clears: [] },
+      shoes:   { label: 'Обувь',            clears: [] },
+      glasses: { label: 'Аксессуары',       clears: [] },
+    };
+    const SLOT_ORDER = ['bottom', 'top', 'full', 'hat', 'shoes', 'glasses'];
+
+    // ================= СОСТОЯНИЕ =================
+    const equipped = { bottom: 'pants' };   // старт: камуфляжные штаны уже надеты
+
+    // ================= DOM =================
+    const $ = id => document.getElementById(id);
+    const catalogEl = $('catalog'), gridEl = $('grid'), chipsEl = $('chips');
+    const goBtn = $('go-btn'), sceneUI = $('scene-ui'), sheetEl = $('sheet');
+    const btnAR = $('btn-ar'), hintEl = $('hint'), btnBack = $('btn-back'), loaderEl = $('loader');
+
+    // ================= КАТАЛОГ UI =================
+    let activeChip = 'all';
+    const CHIPS = [['all', 'Все']].concat(SLOT_ORDER.map(s => [s, SLOTS[s].label]));
+    chipsEl.innerHTML = CHIPS.map(([id, label]) =>
+      `<div class="chip${id === 'all' ? ' active' : ''}" data-chip="${id}">${label}</div>`).join('');
+    chipsEl.querySelectorAll('.chip').forEach(ch => ch.addEventListener('click', () => {
+      activeChip = ch.dataset.chip;
+      chipsEl.querySelectorAll('.chip').forEach(c => c.classList.toggle('active', c === ch));
+      renderCards();
+    }));
+
+    // сетка карточек: рендерится с учётом активного фильтра категорий
+    function renderCards() {
+      const items = CATALOG.filter(it => activeChip === 'all' || it.slot === activeChip);
+      gridEl.innerHTML = items.map(it => `
+        <div class="card" data-id="${it.id}">
+          <div class="badge">✓</div>
+          <div class="thumb"><img src="${it.thumb}" alt="${it.name}" loading="lazy"></div>
+          <div class="name">${it.name}</div>
+          <div class="slot-tag">${SLOTS[it.slot].label}</div>
+        </div>`).join('');
+      gridEl.querySelectorAll('.card').forEach(card =>
+        card.addEventListener('click', () => toggleItem(card.dataset.id)));
+      renderStates();
+    }
+    renderCards();
+
+    function renderStates() {
+      gridEl.querySelectorAll('.card').forEach(card => {
+        const it = CATALOG.find(x => x.id === card.dataset.id);
+        card.classList.toggle('selected', equipped[it.slot] === it.id);
+      });
+      const n = Object.keys(equipped).length;
+      goBtn.textContent = n ? `Перейти к примерке  ·  ${n}` : 'Перейти к примерке';
+      renderSheet();
+    }
+
+    function renderSheet() {
+      const ids = Object.values(equipped);
+      sheetEl.innerHTML = ids.length
+        ? ids.map(id => {
+            const it = CATALOG.find(x => x.id === id);
+            return `<div class="worn" data-id="${id}"><img src="${it.thumb}">${it.name}<span class="x">✕</span></div>`;
+          }).join('')
+        : '<div class="empty">Ничего не надето — выберите вещи в каталоге</div>';
+      sheetEl.querySelectorAll('.worn').forEach(w =>
+        w.addEventListener('click', () => toggleItem(w.dataset.id)));
+    }
+
+    // ============ СИСТЕМА СЛОТОВ: один слот = одна вещь ============
+    function toggleItem(id) {
+      const it = CATALOG.find(x => x.id === id);
+      if (equipped[it.slot] === id) {
+        delete equipped[it.slot];                 // повторный тап — снять
+      } else {
+        for (const s of SLOTS[it.slot].clears) delete equipped[s];
+        equipped[it.slot] = id;                   // в слоте заменяем вещь
+      }
+      renderStates();
+      applyEquipped();
+    }
+
+    // ================= THREE.JS =================
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.01, 60);
+    camera.position.set(0, 1.35, 2.7);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    renderer.setSize(innerWidth, innerHeight);
+    renderer.xr.enabled = true;
+    document.body.appendChild(renderer.domElement);
+
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8090, 2.0));
+    const dir = new THREE.DirectionalLight(0xffffff, 1.4); dir.position.set(2, 4, 3); scene.add(dir);
+    const dir2 = new THREE.DirectionalLight(0xffffff, 0.6); dir2.position.set(-3, 2, -2.5); scene.add(dir2);
+
+    // подиум (виден только в предпросмотре на ПК)
+    const podium = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.55, 0.62, 0.02, 48),
+      new THREE.MeshStandardMaterial({ color: 0xcfc7bb, roughness: .9 })
+    );
+    podium.position.y = 0.01;
+    scene.add(podium);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.set(0, 1.0, 0);
+    controls.enableDamping = true;
+    controls.minDistance = 1.2;
+    controls.maxDistance = 5;
+
+    // мишень AR
+    const reticle = new THREE.Mesh(
+      new THREE.RingGeometry(0.09, 0.115, 40).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: 0x3ecf8e })
+    );
+    reticle.matrixAutoUpdate = false;
+    reticle.visible = false;
+    scene.add(reticle);
+
+    const mannequinGroup = new THREE.Group();
+    mannequinGroup.visible = true;
+    scene.add(mannequinGroup);
+
+    const gltfLoader = new GLTFLoader();
+    const draco = new DRACOLoader();
+    draco.setDecoderPath('https://unpkg.com/three@0.160.0/examples/jsm/libs/draco/gltf/');
+    gltfLoader.setDRACOLoader(draco);
+
+    const M = {"file": "models/mannequin_static.glb", "scale": 0.009531, "py": 0.0};
+    const itemGroups = {};      // id -> THREE.Group
+    const loadCache = {};       // file -> Promise
+
+    function loadFile(file) {
+      if (!loadCache[file]) {
+        loadCache[file] = new Promise((res, rej) => gltfLoader.load(file, res, undefined, rej));
+      }
+      return loadCache[file];
+    }
+
+    async function ensureItem(id) {
+      if (itemGroups[id]) return itemGroups[id];
+      const it = CATALOG.find(x => x.id === id);
+      const group = new THREE.Group();
+      for (const part of it.parts) {
+        const gltf = await loadFile(part.file);
+        const wrap = new THREE.Group();      // обёртка: не трогаем внутренние трансформы модели
+        wrap.add(gltf.scene.clone(true));
+        wrap.scale.set(part.scale * (part.sx || 1), part.scale * (part.sy || 1), part.scale * (part.sz || 1));
+        wrap.position.set(part.px || 0, part.py || 0, part.pz || 0);
+        wrap.rotation.y = (part.rotY || 0) * Math.PI / 180;
+        wrap.rotation.x = (part.rotX || 0) * Math.PI / 180;
+        group.add(wrap);
+      }
+      group.visible = false;
+      mannequinGroup.add(group);
+      itemGroups[id] = group;
+      return group;
+    }
+
+    // манекен
+    let ready = false;
+    loadFile(M.file).then(g => {
+      const wrap = new THREE.Group();
+      wrap.add(g.scene);
+      wrap.scale.setScalar(M.scale);
+      const box = new THREE.Box3().setFromObject(wrap);
+      wrap.position.set(-(box.max.x + box.min.x) / 2, M.py, -(box.max.z + box.min.z) / 2);
+      mannequinGroup.add(wrap);
+      ready = true;
+      applyEquipped();
+    });
+
+    async function applyEquipped() {
+      const ids = Object.values(equipped);
+      loaderEl.style.display = 'flex';
+      for (const id of ids) await ensureItem(id);
+      for (const [id, g] of Object.entries(itemGroups)) g.visible = ids.includes(id);
+      loaderEl.style.display = 'none';
+    }
+
+    // ОТЛАДКА: кольца высот (debug=1)
+    if (new URLSearchParams(location.search).get('debug') === '1') {
+      const ringMat = new THREE.MeshBasicMaterial({color: 0x66ff66, transparent: true, opacity: 0.28, side: THREE.DoubleSide});
+      for (let y = 0.90; y <= 1.315; y += 0.05) {
+        const ring = new THREE.Mesh(new THREE.RingGeometry(0.335, 0.35, 48), ringMat);
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.y = Math.round(y * 100) / 100;
+        scene.add(ring);
+      }
+    }
+
+    // ================= ПЕРЕКЛЮЧЕНИЕ ЭКРАНОВ =================
+    goBtn.addEventListener('click', () => {
+      catalogEl.style.display = 'none';
+      sceneUI.style.display = 'block';
+      applyEquipped();
+    });
+    btnBack.addEventListener('click', () => {
+      catalogEl.style.display = 'flex';
+      sceneUI.style.display = 'none';
+      renderStates();
+    });
+
+    // ================= AR =================
+    let hitTestSource = null, refSpace = null, inAR = false, arSupported = false;
+
+    if (navigator.xr) {
+      navigator.xr.isSessionSupported('immersive-ar').then(ok => {
+        arSupported = ok;
+        btnAR.textContent = ok ? 'Начать AR примерку' : 'AR недоступна на этом устройстве';
+        btnAR.disabled = !ok;
+        hintEl.textContent = ok
+          ? 'Осмотрите манекен. В AR тапните по полу, чтобы поставить его.'
+          : 'Осмотрите манекен мышью или пальцем. AR доступна в Chrome на Android.';
+      });
+    } else {
+      btnAR.textContent = 'AR не поддерживается';
+      btnAR.disabled = true;
+    }
+
+    btnAR.addEventListener('click', async () => {
+      if (!navigator.xr) return;
+      if (renderer.xr.isPresenting) return;      // сессия уже активна — игнорируем повторный клик
+      if (btnAR.disabled) return;
+      btnAR.disabled = true;                      // защита от двойного requestSession
+      btnAR.textContent = 'Запуск AR…';
+      try {
+        const session = await navigator.xr.requestSession('immersive-ar', {
+          requiredFeatures: ['hit-test'],
+          optionalFeatures: ['dom-overlay'],
+          domOverlay: { root: document.body }
+        });
+        renderer.xr.setReferenceSpaceType('local');
+        await renderer.xr.setSession(session);
+      } catch (e) {
+        hintEl.textContent = 'Не удалось запустить AR: ' + e.message;
+        btnAR.disabled = !arSupported;            // возвращаем кнопку
+        btnAR.textContent = arSupported ? 'Начать AR примерку' : 'AR недоступна на этом устройстве';
+      }
+    });
+
+    // ставим манекен вертикально: позиция из hit-test, поворот только вокруг вертикали (yaw)
+    function placeAtReticle() {
+      if (!reticle.visible) return;
+      mannequinGroup.position.setFromMatrixPosition(reticle.matrix);
+      const dir = new THREE.Vector3(0, 0, 1).transformDirection(reticle.matrix);
+      mannequinGroup.rotation.set(0, Math.atan2(dir.x, dir.z), 0);
+      hintEl.textContent = 'Манекен установлен. Обойдите его вокруг.';
+    }
+    window.__placeAtReticle = placeAtReticle;          // для тестов
+    window.__mannequinGroup = mannequinGroup;
+    window.__reticle = reticle;
+
+    renderer.xr.addEventListener('sessionstart', async () => {
+      inAR = true;
+      btnAR.style.display = 'none';
+      const session = renderer.xr.getSession();
+      podium.visible = false;
+      controls.enabled = false;
+      const viewerSpace = await session.requestReferenceSpace('viewer');
+      hitTestSource = await session.requestHitTestSource({ space: viewerSpace });
+      refSpace = renderer.xr.getReferenceSpace();
+      hintEl.textContent = 'Наведите камеру на пол и тапните, чтобы поставить манекен';
+      session.addEventListener('select', placeAtReticle);
+    });
+
+    renderer.xr.addEventListener('sessionend', () => {
+      inAR = false;
+      hitTestSource = null; refSpace = null;
+      reticle.visible = false;
+      podium.visible = true;
+      controls.enabled = true;
+      camera.position.set(0, 1.35, 2.7);
+      controls.target.set(0, 1.0, 0);
+      btnAR.style.display = '';
+      btnAR.disabled = !arSupported;
+      btnAR.textContent = arSupported ? 'Начать AR примерку' : 'AR недоступна на этом устройстве';
+      hintEl.textContent = 'Осмотрите манекен. На телефоне доступна AR-примерка.';
+    });
+
+    renderer.setAnimationLoop((t, frame) => {
+      if (inAR && frame) {
+        if (hitTestSource && refSpace) {
+          const hits = frame.getHitTestResults(hitTestSource);
+          if (hits.length) {
+            reticle.visible = true;
+            reticle.matrix.fromArray(hits[0].getPose(refSpace).transform.matrix);
+          } else reticle.visible = false;
+        }
+        renderer.render(scene, camera);
+        return;
+      }
+      controls.update();
+      renderer.render(scene, camera);
+    });
+
+    addEventListener('resize', () => {
+      camera.aspect = innerWidth / innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(innerWidth, innerHeight);
+    });
+
+    renderStates();
+  </script>
+</body>
+</html>
